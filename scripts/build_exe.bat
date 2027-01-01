@@ -34,9 +34,16 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
+echo [INFO] Checking both Windows profiles and packaging the release...
+".venv\Scripts\python.exe" "scripts\package_release.py"
+if errorlevel 1 (
+  echo [ERROR] Release checks or packaging failed. Do not publish this build.
+  pause
+  popd
+  exit /b 1
+)
 echo.
-echo [OK] Build complete: dist\RE-MediaOverlay.exe
-echo This EXE is built from the included Python source modules.
+echo [OK] Windows 10, Windows 11, source ZIP and checksums: dist\release
 pause
 popd
 exit /b 0

@@ -22,6 +22,7 @@ import math
 import random
 import re
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -29,6 +30,11 @@ from urllib.request import Request, urlopen
 
 import brush_art
 import brush_motion
+from app_info import APP_NAME, APP_VERSION, PROJECT_URL
+from bug_report import ReportDialog
+from preference_controls import ChoiceBox, PreferenceSwitch, scroll_settings_page
+from report_journal import ReportJournal
+from updates import StartupUpdateCheck
 from ink_reveal import DropLayer, FrameAnimation, ImpactWave, PlayerEntrance
 from ink_gpu import InkGPU
 from ink_margin import DEPTH, InkMargin, RenderLane, gpu_fields_available, paint_edges, silhouette, warm_paper
@@ -48,7 +54,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QWidget, QLabel, QPushButton, QSlider, QVBoxLayout, QBoxLayout,
-    QHBoxLayout, QMenu, QFormLayout, QCheckBox, QToolTip, QStackedWidget,
+    QHBoxLayout, QMenu, QFormLayout, QToolTip, QStackedWidget,
     QSystemTrayIcon, QStyle, QMessageBox, QSizePolicy,
     QFileDialog, QKeySequenceEdit, QLineEdit, QComboBox, QScrollArea, QFrame,
 )
@@ -222,6 +228,7 @@ _EN = {
     "Глобальные горячие клавиши": "Global shortcuts",
     "Новые сочетания применятся при закрытии настроек.": "Changes take effect when you close Settings.",
     "Открыть папку логов": "Open logs folder",
+    "Сообщить об ошибке": "Report a bug",
     "Вернуть плеер на экран": "Bring player on screen",
     "Сбросить края": "Reset ink edges",
     "Сбросить ползунки и фон": "Reset sliders and background",
@@ -300,9 +307,6 @@ def flyout_label():
     return ui_text("Показывать панель RE:MediaOverlay" if win_osd.is_windows_11()
                    else "Заменять панель громкости Windows")
 
-
-APP_NAME = "RE:MediaOverlay"
-APP_VERSION = "1.1.1"
 
 HOTKEY_DEFAULTS = {
     "toggle_play": "Ctrl+Alt+Space",
@@ -1643,9 +1647,6 @@ def paint_re(p):
     p.restore()
 
 
-PROJECT_URL = ""  # Set the GitHub project URL before building a release.
-
-
 class ProjectButton(QPushButton):
     """Inline GitHub button immediately before the source selector."""
     def __init__(self, overlay):
@@ -2366,17 +2367,6 @@ class MiniLyrics(QWidget):
                     draw(text, i+0.35*(1-t), weight, t, bool(weight))
 
 
-def scroll_settings_page(control, event):
-    ancestor = control.parentWidget()
-    while ancestor is not None and not isinstance(ancestor, QScrollArea):
-        ancestor = ancestor.parentWidget()
-    if ancestor is None:
-        event.ignore()
-        return
-    QApplication.sendEvent(ancestor.verticalScrollBar(), event)
-    event.accept()
-
-
 class VolumePanel(QFrame):
     """Paint the speaker and the extending slider as one continuous pill."""
     def paintEvent(self, event):
@@ -2406,11 +2396,6 @@ class ManualSlider(QSlider):
         super().mousePressEvent(event)
 
 
-class ChoiceBox(QComboBox):
-    def wheelEvent(self, event):
-        scroll_settings_page(self, event)
-
-
 def _legacy_power(values):
     # Honour user adjustments made before the power selector was added.
     for key in ("brush_speed", "brush_width", "brush_curve"):
@@ -2418,35 +2403,6 @@ def _legacy_power(values):
         if values.get(key, default) != default:
             return "custom"
     return "medium"
-
-
-class PreferenceSwitch(QCheckBox):
-    def __init__(self, title, checked, action):
-        super().__init__(title)
-        self.setChecked(checked)
-        self.toggled.connect(action)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(28)
-
-    def hitButton(self, pos):
-        return self.rect().contains(pos)
-
-    def paintEvent(self, event):
-        with QPainter(self) as p:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            accent = self.window().overlay.panel_colors()[1]
-            w, y = self.width(), self.height()/2
-            p.setPen(QColor("#f4f6fb"))
-            p.drawText(QRect(0,0,w-48,self.height()), Qt.AlignmentFlag.AlignVCenter,
-                       self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, w-49))
-            on = self.isChecked()
-            p.setPen(QPen(accent, 1) if self.hasFocus() or self.underMouse() else Qt.PenStyle.NoPen)
-            p.setBrush(accent if on else QColor(255,255,255,48))
-            p.drawRoundedRect(QRectF(w-37, y-10, 36, 20), 10, 10)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#171a20") if on else QColor("#e6e9ef"))
-            p.drawEllipse(QPointF(w-(11 if on else 27),y), 7,7)
 
 
 class SettingsDialog(QWidget):
@@ -2871,9 +2827,12 @@ class SettingsDialog(QWidget):
         reset.clicked.connect(self.reset_visual_options)
         footer.addWidget(reset)
         footer.addStretch(1)
+        self.report_bug = QPushButton(ui_text("Сообщить об ошибке"))
+        self.report_bug.clicked.connect(parent.open_report)
+        footer.addWidget(self.report_bug)
         self.save_button = QPushButton(ui_text("Готово"))
         self.save_button.setObjectName("done")
-        self.save_button.setMinimumWidth(118)
+        self.save_button.setMinimumWidth(82)
         self.save_button.clicked.connect(self.close)
         footer.addWidget(self.save_button)
         outer.addLayout(footer)
@@ -2881,7 +2840,7 @@ class SettingsDialog(QWidget):
         tips.bind("reset", reset.text(), reset)
         for key in ("preview", "finish_brush", "save_profile", "load_profile",
                     "import_button", "revert_button", "zero_shift", "open_logs",
-                    "recenter", "save_button"):
+                    "recenter", "report_bug", "save_button"):
             button = getattr(self, key)
             tips.bind(key, button.text(), button)
 
@@ -3218,9 +3177,12 @@ class Overlay(QWidget):
     gpu_checked = Signal(object, bool)
     gpu_retired = Signal(object)
 
-    def __init__(self) -> None:
+    def __init__(self, journal=None) -> None:
         super().__init__()
         global _LANGUAGE
+        self.journal = journal
+        self.report_dialog = None
+        self._paint_samples = deque(maxlen=1024)
         self.settings = QSettings("OpenAI", "YandexMusicOverlay")
         _LANGUAGE = "ru" if self.settings.value("language", "en") == "ru" else "en"
         self.pinned = self.settings.value("pinned", True, type=bool)
@@ -3874,6 +3836,7 @@ class Overlay(QWidget):
         if not self._has_track or not hasattr(self, "worker"):
             return
         expected = not bool(self._was_playing)
+        self.record_event("playback_start" if expected else "playback_pause")
         now = time.monotonic()
         position = self.current_position()
         self._was_playing = expected
@@ -5278,6 +5241,7 @@ class Overlay(QWidget):
         # The entrance layer clears the entire canvas behind its pearl.
         if not self.entrance.isHidden() and self.entrance.t < .225:
             return
+        self._paint_samples.append(time.monotonic())
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect() if self.ink_edges_active else self.rect().adjusted(0, 0, -1, -1)
@@ -5335,6 +5299,8 @@ class Overlay(QWidget):
         self.tray_hide_action.triggered.connect(self._dismiss)
         self.tray_settings_action = QAction(ui_text("Настройки"), self)
         self.tray_settings_action.triggered.connect(lambda: self.open_settings(True))
+        self.tray_report_action = QAction(ui_text("Сообщить об ошибке"), self)
+        self.tray_report_action.triggered.connect(self.open_report)
         quit_action = QAction(ui_text("Выход"), self)
         quit_action.triggered.connect(self.quit_app)
         for action in (self.tray_show_action, self.tray_click_action, self.tray_osd_action, self.tray_hide_action, self.tray_settings_action):
@@ -5343,6 +5309,7 @@ class Overlay(QWidget):
             self.tray_flyout_now_action = QAction(ui_text("Показать панель сейчас"), self)
             self.tray_flyout_now_action.triggered.connect(lambda: self.flyout.preview())
             menu.insertAction(self.tray_hide_action, self.tray_flyout_now_action)
+        menu.addAction(self.tray_report_action)
         menu.addSeparator()
         menu.addAction(quit_action)
         self.tray.setContextMenu(menu)
@@ -5433,7 +5400,8 @@ class Overlay(QWidget):
         if self._idle_geometry is not None or self.drop.kind:
             return
         if (not self.options["idle_compact"] or not self.isVisible() or not self._has_track
-                or self._settings_open or self.click_through or self.source_selector.expanded
+                or self._settings_open or (self.report_dialog is not None and not self.report_dialog.isMinimized())
+                or self.click_through or self.source_selector.expanded
                 or self._is_resizing or self.drag_origin is not None or self.progress.isSliderDown()
                 or self.volume_slider.isSliderDown() or self.frameGeometry().contains(QCursor.pos())):
             self._last_interaction = time.monotonic()
@@ -5476,6 +5444,7 @@ class Overlay(QWidget):
     def _enter_mini(self):
         if self._idle_geometry is not None or self._is_resizing or self.drop.kind:
             return
+        self.record_event("mini")
         self._cancel_drag()
         self.entrance.finish()
         self.progress.cancel()
@@ -5594,6 +5563,7 @@ class Overlay(QWidget):
         self._last_interaction = time.monotonic()
         if self._idle_geometry is None or self._unfolding:
             return
+        self.record_event("restore")
         self._cancel_drag()
         if self._folding:
             self._unfolding = True
@@ -5745,6 +5715,7 @@ class Overlay(QWidget):
         fingerprint = self._cached_art_id(image)
         if self._cover_data_hash == fingerprint:
             return
+        self.record_event("cover")
         logging.info("Cover ready (%dx%d)", image.width(), image.height())
         self._cover_timeout.stop()
         self._cover_data_hash = fingerprint
@@ -5803,6 +5774,7 @@ class Overlay(QWidget):
             self.current_duration = 0
             self._set_source_status(False, False)
             if had_track:
+                self.record_event("media_lost")
                 self._clear_art()
                 self._lyrics_lines = []
                 self._lyrics_source = ""
@@ -5826,6 +5798,7 @@ class Overlay(QWidget):
         previous_app_id = self.current_app_id
         self.current_app_id = data.get("app_id", "")
         if self.current_app_id != previous_app_id:
+            self.record_event("source")
             self._disable_volume()
             self._last_audio_refresh = 0.0
             self._volume_poll_ticks = 14
@@ -5865,6 +5838,7 @@ class Overlay(QWidget):
                 new_signature = previous
         track_changed = new_signature != self._track_signature
         if not previous or new_signature[:4] != previous[:4]:
+            self.record_event("track")
             logging.info("Track changed, pending lyrics requests: %d", len(self._lyrics_workers))
             # Keep the old image until its replacement arrives, but never
             # leave unrelated artwork on a track without a thumbnail.
@@ -5903,6 +5877,8 @@ class Overlay(QWidget):
         self._last_timeline_stamp = stamp
         self._track_signature = new_signature
         self.current_duration = duration
+        if playing != self._was_playing:
+            self.record_event("playback_start" if playing else "playback_pause")
         self._was_playing = playing
         self._playback_rate = rate
 
@@ -5956,6 +5932,7 @@ class Overlay(QWidget):
 
     def seek_to_position(self) -> None:
         if self.current_duration > 0:
+            self.record_event("seek")
             seconds = self.current_duration * self.progress.value() / self.progress.maximum()
             self._position_anchor = seconds
             self._position_anchor_time = time.monotonic()
@@ -6127,6 +6104,8 @@ class Overlay(QWidget):
         if data.get("target_names") is not None and data.get("target_names") != expected:
             return
         if not data.get("available"):
+            if data.get("error"):
+                self.record_event("audio_error")
             self._disable_volume()
             return
 
@@ -6157,6 +6136,7 @@ class Overlay(QWidget):
 
     def _send_app_volume(self) -> None:
         if hasattr(self, "audio_worker") and self.audio_worker.isRunning() and self._audio_available:
+            self.record_event("volume")
             self.audio_worker.submit("set_volume", self._pending_volume_value)
 
     def toggle_app_mute(self) -> None:
@@ -6164,6 +6144,7 @@ class Overlay(QWidget):
             self._volume_debounce_timer.stop()
             self._send_app_volume()
         if hasattr(self, "audio_worker") and self.audio_worker.isRunning() and self._audio_available:
+            self.record_event("volume")
             self.audio_worker.submit("toggle_mute")
 
     # ------------------------------- Lyrics -----------------------------------
@@ -6270,6 +6251,7 @@ class Overlay(QWidget):
         self._apply_lyrics(synced, cached["source"], cached["timing"])
 
     def _apply_lyrics(self, lines: list[tuple[float, str]], source: str, timing=None) -> None:
+        self.record_event("lyrics_ready" if lines else "lyrics_missing")
         self.lyrics_label._timing = timing if isinstance(timing, dict) else {}
         self._lyrics_lines = lines
         self._lyrics_source = source if lines else ""
@@ -6464,6 +6446,7 @@ class Overlay(QWidget):
         self._active_gpu = device if ready and not device.error else None
         if not self._active_gpu:
             self._gpu_failed = True
+            self.record_event("gpu_fallback")
             logging.warning("Ink GPU unavailable, continuing on CPU: %s", device.error)
         self.settings_panel.set_device_status(
             "gpu" if self._active_gpu else "fallback", device.name)
@@ -6732,18 +6715,21 @@ class Overlay(QWidget):
         seed, mode, blur, detail, motion, _ = self._render_spec
         ready = self.backdrop_ready
         layered = not self.options["eco"]
+        self.record_event("backdrop_start")
 
         def build() -> None:
             try:
                 background = Overlay._render_layers(image, rect, seed, mode, blur, layered, detail, motion)
                 ready.emit(generation, background)
             except Exception:
+                self.record_event("backdrop_error")
                 logging.exception("Background render failed")
 
         self._art_pool.start(build, 1)
 
     def _accept_backdrop(self, generation: int, image: tuple) -> None:
         if generation == self._art_generation and not self._shutdown_done and image and not image[-1].isNull():
+            self.record_event("backdrop_ready")
             if self._render_spec and self._render_spec[0] is not None and not self.options["eco"]:
                 self._remember_backdrop(self._render_spec, image)
             self._set_backdrop(image)
@@ -6819,9 +6805,27 @@ class Overlay(QWidget):
         except Exception:
             return False
 
+    def record_event(self, kind: str) -> None:
+        if self.journal is not None:
+            self.journal.record(kind)
+
+    @Slot()
+    def open_report(self, *, interrupted=None) -> None:
+        if self._shutdown_done:
+            return
+        if self.report_dialog is None:
+            self.report_dialog = ReportDialog(self, _LANGUAGE, interrupted)
+            self.report_dialog.finished.connect(self._report_closed)
+        self.report_dialog.present()
+
+    def _report_closed(self):
+        dialog, self.report_dialog = self.report_dialog, None
+        if dialog is not None:
+            dialog.deleteLater()
+        self._last_interaction = time.monotonic()
+
     def open_logs_folder(self) -> None:
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        log_dir = Path(local_app_data) / "YandexMusicOverlay" / "logs" if local_app_data else Path(__file__).resolve().parent / "logs"
+        log_dir = _log_dir()
         log_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir)))
 
@@ -6899,6 +6903,7 @@ class Overlay(QWidget):
             return
         if not self.isVisible() or self.isMinimized() or self.drop.kind == "close":
             self._show_overlay()
+        self.record_event("settings")
         self.settings_panel.present()
         self._settings_state(True)
 
@@ -7237,6 +7242,7 @@ class Overlay(QWidget):
         self._is_resizing = True
 
     def end_interactive_resize(self) -> None:
+        self.record_event("resize")
         self._is_resizing = False
         if self._resize_art is not None:
             self._resize_art = self._scaled_cover_cache_key = None
@@ -7412,6 +7418,7 @@ class Overlay(QWidget):
         event.accept()
 
     def on_problem(self, message: str) -> None:
+        self.record_event("media_error")
         logging.warning("Media worker: %s", message)
         self.tray.setToolTip(f"{APP_NAME}\n{message[:180]}")
 
@@ -7426,6 +7433,8 @@ class Overlay(QWidget):
         if self._shutdown_done:
             return
         self._shutdown_done = True
+        if self.report_dialog is not None:
+            self.report_dialog.reject()
         self._cancel_drag()
         self.impact.stop()
         self._fold.stop()
@@ -7488,6 +7497,11 @@ class Overlay(QWidget):
 _crash_stream = None
 
 
+def _log_dir():
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) / "YandexMusicOverlay" / "logs" if local else Path(__file__).resolve().parent / "logs"
+
+
 def _qt_message(kind, context, message):
     if kind == QtMsgType.QtFatalMsg:
         logging.critical("Qt fatal: %s", message)
@@ -7497,13 +7511,15 @@ def _qt_message(kind, context, message):
         logging.warning("Qt: %s", message)
 
 
-def _start_diagnostics() -> None:
+def _start_diagnostics(journal) -> None:
     global _crash_stream
-    local = os.environ.get("LOCALAPPDATA")
-    folder = Path(local) / "YandexMusicOverlay" / "logs" if local else Path(__file__).resolve().parent / "logs"
-    folder.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(filename=folder / "overlay.log", encoding="utf-8", level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    folder = _log_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(filename=folder / "overlay.log", encoding="utf-8", level=logging.INFO,
+                            format="%(asctime)s %(levelname)s %(message)s")
+    except OSError:
+        logging.basicConfig(handlers=[logging.NullHandler()])
     logging.info("Overlay %s started, PID %d, Python %s", APP_VERSION, os.getpid(), sys.version.split()[0])
     try:
         _crash_stream = (folder / "crash.log").open("a", encoding="utf-8", buffering=1)
@@ -7511,11 +7527,18 @@ def _start_diagnostics() -> None:
         faulthandler.enable(file=_crash_stream, all_threads=True)
     except (OSError, RuntimeError):
         logging.exception("Cannot enable native crash diagnostics")
-    sys.excepthook = lambda kind, value, tb: logging.error(
-        "Unhandled Python exception", exc_info=(kind, value, tb))
-    threading.excepthook = lambda args: logging.error(
-        "Worker exception", exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
-    qInstallMessageHandler(_qt_message)
+    def python_error(kind, value, tb):
+        journal.record("python_error")
+        logging.error("Unhandled Python exception", exc_info=(kind, value, tb))
+
+    def qt_message(kind, context, message):
+        if kind in (QtMsgType.QtFatalMsg, QtMsgType.QtCriticalMsg):
+            journal.record("qt_error")
+        _qt_message(kind, context, message)
+
+    sys.excepthook = python_error
+    threading.excepthook = lambda args: python_error(args.exc_type, args.exc_value, args.exc_traceback)
+    qInstallMessageHandler(qt_message)
 
 
 def self_test():
@@ -7525,9 +7548,23 @@ def self_test():
     from winrt.windows.media import MediaPlaybackAutoRepeatMode
     from winrt.windows.storage.streams import InputStreamOptions
     from pycaw.pycaw import AudioUtilities
+
+    class TestProfile(tempfile.TemporaryDirectory):
+        def cleanup(self):
+            # Windows can keep the ZIP or SQLite file pending deletion briefly
+            # after close. Retry only cleanup, never the actual test assertions.
+            for delay in (.05, .1, .2, .4, .8):
+                try:
+                    return super().cleanup()
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) not in (5, 32, 145):
+                        raise
+                    time.sleep(delay)
+            super().cleanup()
+
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
-    with tempfile.TemporaryDirectory() as folder:
+    with TestProfile(prefix="RE-MediaOverlay-self-test-") as folder:
         os.environ["LOCALAPPDATA"] = folder
         settings = QSettings(str(Path(folder)/"test.ini"), QSettings.Format.IniFormat)
         settings.setValue("online_lyrics", False)
@@ -7535,7 +7572,9 @@ def self_test():
         MediaWorker.start = AudioWorker.start = lambda self: None
         Overlay._make_tray = lambda self: setattr(self, "tray", QSystemTrayIcon(self))
         Overlay._register_hotkeys = Overlay._apply_click_through = lambda self: None
-        window = Overlay()
+        journal = ReportJournal(Path(folder), APP_VERSION)
+        journal.begin()
+        window = Overlay(journal)
         try:
             window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             window.settings_panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
@@ -7589,6 +7628,16 @@ def self_test():
             app.processEvents()
             if window.settings_panel.grab().isNull() or make_ui_icon("chevron-down").pixmap(16).isNull():
                 raise RuntimeError("Settings or SVG rendering failed")
+            # Exercise the packaged report path in isolation. No browser,
+            # clipboard, real session marker or live media data is involved.
+            draft = ReportDialog(window, _LANGUAGE)
+            draft.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            draft.description.setPlainText("Test report")
+            draft.review_button.click()
+            if draft.report is None or "Track changed" not in draft.report.body:
+                raise RuntimeError("Report preview failed")
+            draft.report.save(Path(folder) / "report.zip")
+            draft.reject()
             window._enter_mini()
             window._fold.setCurrentTime(window._fold.duration())
             if window.grab().isNull():
@@ -7601,6 +7650,7 @@ def self_test():
                 raise RuntimeError("Full mode failed")
         finally:
             window._shutdown()
+            journal.finish()
             window.hide()
             settings.sync()
     return 0
@@ -7618,7 +7668,6 @@ def main() -> int:
             Path(tempfile.gettempdir(), "RE-MediaOverlay-self-test.log").write_text(
                 traceback.format_exc(), encoding="utf-8")
             return 1
-    _start_diagnostics()
     app = QApplication(sys.argv)
     app.setApplicationName("RE-MediaOverlay")
     app.setApplicationDisplayName(APP_NAME)
@@ -7641,10 +7690,20 @@ def main() -> int:
             if hwnd:
                 api.PostMessageW(wintypes.HWND(hwnd), api.RegisterWindowMessageW("RE:MediaOverlay.Show.1"), 0, 0)
         return 0
-    app.aboutToQuit.connect(instance_lock.unlock)
+    # A second launch must not steal or clear the live session's marker.
+    journal = ReportJournal(_log_dir(), APP_VERSION)
+    interrupted = journal.begin()
+    _start_diagnostics(journal)
+    overlay = Overlay(journal)
+    updates = StartupUpdateCheck(overlay)
 
-    overlay = Overlay()
-    app.aboutToQuit.connect(overlay._shutdown)
+    def shutdown():
+        updates.stop()
+        journal.record("shutdown")
+        overlay._shutdown()
+        journal.finish()
+        instance_lock.unlock()
+    app.aboutToQuit.connect(shutdown)
     overlay._show_message = ctypes.windll.user32.RegisterWindowMessageW("RE:MediaOverlay.Show.1")
     if "--startup" not in sys.argv or not overlay.osd_enabled:
         overlay.entrance.begin()
@@ -7652,6 +7711,10 @@ def main() -> int:
     else:
         overlay.winId()
         logging.info("Started in tray with Windows media flyout")
+    if interrupted is not None:
+        QTimer.singleShot(0, lambda: overlay.open_report(interrupted=interrupted))
+    # Let the initial window paint before setting up the network manager.
+    QTimer.singleShot(1200, updates.start)
     code = app.exec()
     logging.info("Overlay stopped, exit code %d", code)
     return code

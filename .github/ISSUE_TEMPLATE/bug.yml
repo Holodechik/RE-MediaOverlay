@@ -1,0 +1,33 @@
+name: "Ошибка / Bug report"
+description: "Вылет, замедление или неверное поведение. Report a crash, slowdown or unexpected behavior."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Публичный отчёт.** Проверьте текст и вложения до загрузки. Удалите токены, личные пути и данные с экрана.
+
+        **Public report.** Check text and files before uploading. Remove tokens, personal paths and private details from screenshots.
+  - type: textarea
+    id: report
+    attributes:
+      label: "Что произошло? / What happened?"
+      description: "Вставьте отчёт из RE:MediaOverlay или опишите ожидаемый и фактический результат. Paste the app report or describe what you expected and what you saw."
+      placeholder: "После паузы подсветка слов продолжает двигаться. / Word highlighting continues when I pause."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Как повторить? / How can we reproduce it?"
+      description: "Если шагов нет в отчёте, укажите их здесь. Skip this if the report already includes steps."
+      placeholder: |
+        1. Включить караоке. / Enable karaoke.
+        2. Открыть мини-плеер. / Switch to the mini player.
+        3. Нажать паузу. / Pause playback.
+  - type: input
+    id: environment
+    attributes:
+      label: "Версии и источник / Versions and player"
+      description: "Если этих сведений нет в отчёте. Only if missing from the report."
+      placeholder: "RE:MediaOverlay 1.2.0 · Windows 11 · Spotify"

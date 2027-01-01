@@ -23,7 +23,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-USER_AGENT = "RE-MediaOverlay/1.1.1 (Windows desktop widget; synchronized lyrics only)"
+from app_info import APP_VERSION
+
+USER_AGENT = f"RE-MediaOverlay/{APP_VERSION} (Windows desktop widget; synchronized lyrics only)"
 BETTER_LYRICS_BASE = "https://api.betterlyrics.org"
 LRCLIB_BASE = "https://lrclib.net"
 

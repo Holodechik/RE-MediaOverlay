@@ -301,6 +301,10 @@ HELP = {
         "Сколько миллисекунд ползунок громкости остаётся открытым после ухода курсора. 1000 мс равны одной секунде.",
         "How long the volume slider stays open after the pointer leaves it. 1,000 ms equals one second.",
     ),
+    "report_bug": (
+        "Открывает форму для ошибки или идеи. Перед сохранением ZIP или переходом на GitHub вы увидите всё содержимое отчёта.",
+        "Open a bug report or suggestion. Review the contents before saving a ZIP or opening GitHub.",
+    ),
     "open_logs": (
         "Открывает в Проводнике папку с журналами работы плеера. Они помогают найти причину ошибок.",
         "Opens the player’s log folder in File Explorer. Logs can help diagnose errors.",

@@ -414,6 +414,7 @@ class SystemFlyout(QWidget):
     def _present(self):
         opening = not self.isVisible()
         if opening:
+            self.owner.record_event("flyout")
             # A layered window may still hold the previous track's last frame.
             # Reset both timelines before moving or exposing its native surface.
             self._awaiting_frame = True

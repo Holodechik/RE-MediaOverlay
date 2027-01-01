@@ -1,5 +1,6 @@
 import main as m,tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 app=m.QApplication([])
 tmp=tempfile.TemporaryDirectory()
@@ -21,7 +22,14 @@ w.set_visual_option("online_lyrics",False)
 try:
     settings.setValue("github_url","https://github.com/example/example")
     assert not hasattr(w.settings_panel,"github_url")
-    assert w.project_btn.testAttribute(m.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert not w.project_btn.testAttribute(m.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    with patch.object(m.QDesktopServices, "openUrl", return_value=True) as open_url:
+        w.project_btn.click()
+        open_url.assert_called_once_with(m.QUrl("https://github.com/Holodechik/RE-MediaOverlay"))
+    with patch.object(m, "PROJECT_URL", ""):
+        inactive = m.ProjectButton(w)
+        assert inactive.testAttribute(m.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        inactive.deleteLater()
     w.position_timer.stop()
     w.idle_timer.stop()
     line="Длинная строка для проверки переноса "*4+"слово"

@@ -1,4 +1,4 @@
-"""Check the Windows 11 flyout path on either Windows release, offscreen."""
+"""Run both Windows profiles against the same overlay, offline and offscreen."""
 
 import os
 import sys
@@ -46,6 +46,9 @@ def overlay(settings):
         patch.object(m.Overlay, "_register_hotkeys", return_value=False),
         patch.object(m.Overlay, "_read_autostart_state", return_value=False),
         patch.object(m.Overlay, "_apply_click_through", return_value=False),
+        patch.object(m.StartupUpdateCheck, "start") as network,
+        patch.object(m.QDesktopServices, "openUrl") as browser,
+        patch.object(m.QApplication, "clipboard") as clipboard,
     ):
         window = m.Overlay()
         try:
@@ -57,6 +60,72 @@ def overlay(settings):
         finally:
             window._shutdown()
             settings.sync()
+            network.assert_not_called()
+            browser.assert_not_called()
+            clipboard.assert_not_called()
+
+
+def verify_shared_features(settings, number, release):
+    """A fresh profile must enable both reporting and the right flyout path."""
+    settings.setValue("online_lyrics", False)
+    settings.setValue("auto_hide_fullscreen", False)
+    win11 = release == 11
+    with (
+        build(number),
+        patch.object(win_osd, "ShellSurface") as surface,
+        patch.object(win_osd.WindowsOSD, "start") as native_start,
+        patch.object(win_osd.WindowsOSD, "_shield", side_effect=AssertionError("shell guard")),
+        overlay(settings) as window,
+    ):
+        flyout = window.flyout
+        assert flyout.companion == win11 and flyout.native.can_replace != win11
+        assert surface.call_count == int(not win11)
+        actions = window.tray.contextMenu().actions()
+        tray = window.tray_osd_action
+        assert tray in actions and tray.isEnabled() and not tray.isChecked()
+        assert window.tray_report_action in actions and window.tray_report_action.isEnabled()
+        assert hasattr(window, "tray_flyout_now_action") == win11
+        if win11:
+            assert window.tray_flyout_now_action in actions
+        for language, label in (
+            ("en", "Show the RE:MediaOverlay flyout" if win11 else "Replace the Windows volume flyout"),
+            ("ru", "Показывать панель RE:MediaOverlay" if win11 else "Заменять панель громкости Windows"),
+        ):
+            window.set_language(language)
+            panel = window.settings_panel
+            assert panel.osd_enabled.isEnabled() and panel.osd_on_change.isEnabled()
+            assert tray.text() == panel.osd_enabled.text() == label
+            assert panel.report_bug.text() == window.tray_report_action.text()
+
+        tray.trigger()
+        assert panel.osd_enabled.isChecked() and flyout.active
+        assert native_start.call_count == int(not win11)
+        window.audio_worker.submit.assert_any_call("master_watch", True)
+        flyout._paint_opacity(0.0)
+        flyout._fade_done()
+        assert not panel.osd_on_change.isChecked()
+        song = dict(available=True, app_id="demo", playing=True, title="PRIVATE")
+        flyout.media(song)
+        flyout.media(dict(song, title="PRIVATE 2"))
+        assert not flyout.isVisible()
+        panel.osd_on_change.setChecked(True)
+        assert settings.value("osd_on_change", False, type=bool)
+        flyout.media(dict(song, title="PRIVATE 3"))
+        assert flyout.isVisible() and not window.isVisible()
+
+        window.tray_report_action.trigger()
+        dialog = window.report_dialog
+        assert dialog.isVisible() and dialog.system.isChecked()
+        dialog.description.setPlainText("Check the volume panel")
+        dialog.review_button.click()
+        body = dialog.preview_text.toPlainText()
+        assert f"Windows: {release} (build {number})" in body
+        assert "Windows flyout: On" in body and "PRIVATE" not in body
+        assert dialog.report.body == body and not dialog.report.screenshot
+        dialog.reject()
+        tray.trigger()
+        assert not flyout.active and not panel.osd_enabled.isChecked()
+        window.audio_worker.submit.assert_called_with("master_watch", False)
 
 
 def verify_profile(settings):
@@ -125,7 +194,12 @@ def verify_profile(settings):
 
     settings.setValue("windows11_flyout", True)
     settings.remove("osd_position")
-    with build(19045), patch.object(win_osd.WindowsOSD, "start"), overlay(settings) as window:
+    with (
+        build(19045),
+        patch.object(win_osd, "ShellSurface"),
+        patch.object(win_osd.WindowsOSD, "start"),
+        overlay(settings) as window,
+    ):
         assert window.osd_position == "tl"
         window.set_visual_option("osd_position", "bl")
         assert settings.value("osd_position") == "bl"
@@ -143,4 +217,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder):
         ini = m.QSettings(str(Path(folder) / "profile.ini"), m.QSettings.Format.IniFormat)
         verify_profile(ini)
-    print("OK: Windows versions, independent flyout settings, tray, startup and volume")
+        for number, release in ((19045, 10), (26100, 11)):
+            profile = m.QSettings(str(Path(folder) / f"win{release}.ini"), m.QSettings.Format.IniFormat)
+            verify_shared_features(profile, number, release)
+    print("OK: Windows 10 and 11, independent flyouts, tray, trigger settings, volume and reports")

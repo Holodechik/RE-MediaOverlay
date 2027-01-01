@@ -4,13 +4,14 @@
 
 <p align="center">
   <strong>Every song deserves a painting.</strong><br>
-  Keep playback controls and lyrics in view on Windows 11.<br>
+  Keep playback controls and lyrics in view on Windows 10 and 11.<br>
   With each new song, RE:MediaOverlay paints a background from the cover art.
 </p>
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="#windows-11-flyout">Windows 11 flyout</a> ·
+  <a href="#windows-10-flyout">Windows 10</a> ·
+  <a href="#windows-11-flyout">Windows 11</a> ·
   <a href="showcase/film.mp4">▶ Watch with sound · 48s</a> ·
   <a href="guide.md">Full guide in Russian</a> ·
   <a href="../README.md">Русский</a>
@@ -22,24 +23,31 @@
 
 ## Quick start
 
-1. Open **Releases → v1.1.1 → Assets** and download `RE-MediaOverlay-1.1.1-win11-x64.zip`.
-2. Extract the archive and run **RE-MediaOverlay.exe**. The Windows 11 x64 build includes Python.
-3. Start playback in your usual player or browser. If several sources are active, choose one from the menu in the upper left.
+Open [Releases](https://github.com/Holodechik/RE-MediaOverlay/releases) → **v1.2.0 → Assets** and download one ZIP for your system.
+
+| System | Archive | Volume flyout |
+| --- | --- | --- |
+| Windows 10 x64 | `RE-MediaOverlay-1.2.0-win10-x64.zip` | [Optional replacement](#windows-10-flyout) |
+| Windows 11 x64 | `RE-MediaOverlay-1.2.0-win11-x64.zip` | [Appears alongside the Windows indicator](#windows-11-flyout) |
+
+Each ZIP includes its own guide and the same **RE-MediaOverlay.exe**, which detects your Windows version. Extract the ZIP, run the EXE and start playback. Python is included. If several sources are active, choose one from the menu in the upper left.
 
 The overlay reads Windows media sessions. Yandex Music, Spotify, VLC and browsers appear when they share a session with Windows. Available controls depend on the source. Some browsers group several tabs into one session.
 
 The interface starts in English. Switch languages at **Settings → Player → Language**.
 
+On startup, the player checks the [latest stable release](https://github.com/Holodechik/RE-MediaOverlay/releases/latest). If a newer version is available, its release page opens in your browser. Download and installation are manual.
+
 <details>
 <summary>Verify the download or update an existing installation</summary>
 
-The x64 build is unsigned. Open PowerShell in your downloads folder and compare the result with the entry for this ZIP in `SHA256SUMS-1.1.1-win11.txt` from the same release.
+The x64 build is unsigned. Open PowerShell in your downloads folder and compare the result with the entry for this ZIP in `SHA256SUMS-1.2.0.txt` from the same release.
 
 ```powershell
-Get-FileHash .\RE-MediaOverlay-1.1.1-win11-x64.zip -Algorithm SHA256
+Get-FileHash .\RE-MediaOverlay-1.2.0-win*-x64.zip -Algorithm SHA256
 ```
 
-Choose **Exit** from the RE: system tray menu before launching a new version. To build the app yourself, use the **Source code** archive and [follow these steps](#run-from-source).
+Choose **Exit** from the RE: system tray menu before launching a new version. To [build the app yourself](#run-from-source), use the shared `RE-MediaOverlay-1.2.0-source.zip` for both systems.
 
 </details>
 
@@ -101,6 +109,10 @@ The cache and logs are stored in `%LOCALAPPDATA%\YandexMusicOverlay`.
 - **Player volume.** Hover over the speaker to adjust the level. Click to mute or unmute.
 - **Sleep timer, repeat and shuffle.** Right-click a free area in the player.
 
+## Windows 10 flyout
+
+Under **Settings → Player → Windows flyout**, turn on **Replace the Windows volume flyout**. The RE: card appears in the upper left by default. To restore the system flyout, turn off this option in the tray or exit the app.
+
 ## Windows 11 flyout
 
 <p align="center">
@@ -124,10 +136,18 @@ Use Windows x64 with Python 3.11 or later and the `py` launcher. Run both script
 
 The installer creates `.venv` and installs the [dependencies](../requirements.txt), including PySide6. For later launches, use `.\scripts\run.bat` on its own. It works without VBScript. If VBScript is available, you can also use `start.vbs`.
 
-Run [build_exe.bat](../scripts/build_exe.bat) to build an executable. Run the built-in check and the test suite with `.\scripts\run.bat --test`.
+Run [build_exe.bat](../scripts/build_exe.bat) to test both Windows profiles and create the two Windows ZIPs, shared source archive and checksums in `dist/release/`. Run the built-in check and the test suite with `.\scripts\run.bat --test`.
 
 [Build and testing guide in Russian](guide.md#запуск-из-исходников) · [Third-party components](../licenses/THIRD_PARTY.md) · [Icon credits](../src/assets/ATTRIBUTION.md)
 
 ---
 
-To report a bug, open an **Issue** with your Windows version, player and steps to reproduce the problem. The demos on this page use fictional tracks and original artwork.
+## Feedback
+
+[Report a bug](https://github.com/Holodechik/RE-MediaOverlay/issues/new?template=bug.yml) · [Suggest a feature](https://github.com/Holodechik/RE-MediaOverlay/issues/new?template=idea.yml) · [Open issues](https://github.com/Holodechik/RE-MediaOverlay/issues)
+
+In **1.2.0**, choose **Report a bug** in Settings or the RE: tray menu. Preview the report and choose whether to include diagnostics, up to 30 seconds of app events or a player screenshot. After an unexpected exit, you can review the previous session on the next launch.
+
+Save a ZIP offline or copy the report and paste it into a new GitHub issue. Screenshots stay in the ZIP unless you attach them yourself. Review everything before uploading. Issues and attachments are public.
+
+The demos on this page use fictional tracks and original artwork.

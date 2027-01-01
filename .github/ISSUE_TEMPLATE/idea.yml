@@ -1,0 +1,23 @@
+name: "Предложение / Feature request"
+description: "Предложите улучшение плеера. Suggest a way to improve the overlay."
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Публичное обсуждение.** Не прикладывайте личные данные или журналы.
+
+        **Public discussion.** Leave out private information and logs.
+  - type: textarea
+    id: report
+    attributes:
+      label: "Что хочется изменить? / What would you change?"
+      description: "Вставьте предложение из приложения или опишите задачу. Paste the suggestion from the app or describe what you want to do."
+      placeholder: "Хочу включать караоке с клавиатуры во время игры. / I'd like to toggle karaoke from the keyboard while gaming."
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: "Как это могло бы работать? / How could it work?"
+      placeholder: "Добавить команду в настройки горячих клавиш. / Add an action to the shortcut settings."
