@@ -1,0 +1,6 @@
+PySide6>=6.8
+winrt-Windows.Media.Control>=3.2
+winrt-Windows.Storage.Streams>=3.2
+pycaw>=20260921
+winrt-Windows.Media>=3.2
+yandex-music==3.3.1
